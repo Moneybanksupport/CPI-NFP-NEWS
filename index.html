@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ur-Latn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Market Khabar Pro</title>
+<title>Market News Pro</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#08120f;--card:#0f1e1a;--ink:#f4efe2;--mute:#9fb0a8;--gold:#d9b665;--btc:#f7931a;--up:#4fd6a0;--down:#ff7b87;--line:#d9b66540}
@@ -22,6 +22,7 @@ p{color:var(--mute);margin:4px 0;text-align:center}
 .count{font:500 1.8rem Jost,sans-serif;font-variant-numeric:tabular-nums;color:var(--gold)}
 .card b{font-weight:500}
 details{margin-top:10px}
+a{color:var(--ink)}
 li{font-size:.95rem;margin:4px 0}
 ul{padding-left:18px}
 .row{display:flex;gap:8px}
@@ -34,8 +35,8 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--ink)}
 </head>
 <body>
 <main>
-<h1>Market Khabar</h1>
-<p id="status">Data aa raha hai…</p>
+<h1>Market News</h1>
+<p id="status">Loading data…</p>
 
 <div class="card price">
 <svg viewBox="0 0 48 48" aria-hidden="true"><g fill="#d9b665" stroke="#8a6a24"><path d="M16 12h16l5 11H11z"/><path d="M6 26h16l4 11H2z"/><path d="M26 26h16l4 11H22z"/></g></svg>
@@ -45,18 +46,22 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--ink)}
 <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#f7931a"/><text x="24" y="34" text-anchor="middle" font-size="30" font-weight="700" font-family="Arial" fill="#fff">₿</text></svg>
 <div>Bitcoin<strong id="btc">—</strong><span id="btcc"></span></div></div>
 
-<div class="row" style="margin-top:12px"><button id="voice" aria-pressed="false">Awaz on karein</button></div>
+<div class="row" style="margin-top:12px"><button id="voice" aria-pressed="false">Turn voice on</button></div>
 
-<h2>Agla CPI aur NFP</h2>
-<p>Aap ke phone ke time ke mutabiq</p>
-<div class="card"><b>CPI (mehngai)</b><div class="count" id="cpiC"></div><span id="cpiD"></span><details><summary>2027 ki tamam tareekhen</summary><ul id="cpiL"></ul></details></div>
-<div class="card"><b>NFP (US jobs report)</b><div class="count" id="nfpC"></div><span id="nfpD"></span><details><summary>2027 ki tamam tareekhen</summary><ul id="nfpL"></ul></details></div>
+<h2>Next CPI and NFP</h2>
+<p>Shown in your phone’s local time</p>
+<div class="card"><b>CPI (inflation)</b><div class="count" id="cpiC"></div><span id="cpiD"></span><details><summary>All 2027 dates</summary><ul id="cpiL"></ul></details></div>
+<div class="card"><b>NFP (US jobs report)</b><div class="count" id="nfpC"></div><span id="nfpD"></span><details><summary>All 2027 dates</summary><ul id="nfpL"></ul></details></div>
 
 <h2>Live chart</h2>
 <div class="row"><button id="bg" aria-pressed="true">Gold</button><button id="bb" aria-pressed="false">Bitcoin</button></div>
 <div id="chart"></div>
 
-<h2>Taza news</h2>
+<h2>World business news</h2>
+<p id="wstatus">Loading news…</p>
+<div class="card news" style="overflow:auto"><ul id="world"></ul></div>
+
+<h2>Market headlines</h2>
 <div class="news" id="news"></div>
 </main>
 
@@ -76,7 +81,7 @@ function show(id, v){
   $(id).textContent = money(v);
   if(last[id]){
     const d = v - last[id];
-    $(id+'c').textContent = d ? (d > 0 ? '▲ ' : '▼ ') + money(Math.abs(d)) + ' pichli update se' : 'Koi tabdeeli nahi';
+    $(id+'c').textContent = d ? (d > 0 ? '▲ ' : '▼ ') + money(Math.abs(d)) + ' since last update' : 'No change';
     $(id+'c').className = d > 0 ? 'up' : d < 0 ? 'down' : '';
   }
   last[id] = v;
@@ -93,12 +98,12 @@ async function update(){
     if(res[i].status === 'fulfilled'){ show(id, res[i].value); parts.push(id + ' ' + money(res[i].value)); }
   });
   const t = new Date().toLocaleTimeString();
-  $('status').textContent = parts.length === 2 ? 'Aakhri update ' + t : 'Price nahi mili (' + t + '). Internet check karein.';
+  $('status').textContent = parts.length === 2 ? 'Last updated ' + t : 'Could not get prices (' + t + '). Check your internet.';
   if(speak && parts.length) say(parts.join('. '));
 }
 $('voice').onclick = () => {
   speak = !speak;
-  $('voice').textContent = speak ? 'Awaz band karein' : 'Awaz on karein';
+  $('voice').textContent = speak ? 'Turn voice off' : 'Turn voice on';
   $('voice').setAttribute('aria-pressed', speak);
   if(speak) say('Voice on'); else window.speechSynthesis && speechSynthesis.cancel();
 };
@@ -119,9 +124,9 @@ for(const k in events) events[k].forEach(d => {
 function tick(){
   for(const k in events){
     const next = events[k].find(d => d > Date.now());
-    if(!next){ $(k+'C').textContent = 'Nayi list chahiye'; $(k+'D').textContent = ''; continue; }
+    if(!next){ $(k+'C').textContent = 'New schedule needed'; $(k+'D').textContent = ''; continue; }
     const s = Math.floor((next - Date.now())/1000);
-    $(k+'C').textContent = Math.floor(s/86400) + ' din ' + Math.floor(s%86400/3600) + ' ghante ' + Math.floor(s%3600/60) + ' min ' + s%60 + ' sec';
+    $(k+'C').textContent = Math.floor(s/86400) + ' d ' + Math.floor(s%86400/3600) + ' h ' + Math.floor(s%3600/60) + ' min ' + s%60 + ' sec';
     $(k+'D').textContent = nice(next);
   }
 }
@@ -143,6 +148,26 @@ function chart(gold){
 }
 $('bg').onclick = () => chart(true);
 $('bb').onclick = () => chart(false);
+
+async function world(){
+  try{
+    const q = encodeURIComponent('(economy OR "stock market" OR "central bank" OR inflation OR "oil prices" OR trade) sourcelang:english');
+    const r = await fetch('https://api.gdeltproject.org/api/v2/doc/doc?query=' + q + '&mode=artlist&format=json&maxrecords=40&sort=datedesc&timespan=1d');
+    const list = (await r.json()).articles;
+    if(!list || !list.length) throw new Error('empty');
+    $('world').textContent = '';
+    list.forEach(n => {
+      if(!/^https?:/.test(n.url)) return;
+      const li = document.createElement('li'), a = document.createElement('a');
+      a.href = n.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = n.title;
+      li.append(a, ' (' + n.domain + ')'); $('world').appendChild(li);
+    });
+    $('wstatus').textContent = 'Updated ' + new Date().toLocaleTimeString() + ', refreshes every 5 minutes';
+  }catch(e){
+    $('wstatus').textContent = 'Could not load world news. Trying again in 5 minutes.';
+  }
+}
+world(); setInterval(world, 300000);
 
 chart(true);
 widget('news','timeline',{feedMode:'all_symbols',displayMode:'regular',colorTheme:'dark'});
