@@ -23,6 +23,11 @@ p{color:var(--mute);margin:4px 0;text-align:center}
 .card b{font-weight:500}
 details{margin-top:10px}
 a{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:8px 0;border-bottom:1px solid var(--line)}
+td+td{text-align:right}
+.brokers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.brokers a{padding:14px 4px;text-align:center;text-decoration:none;font-weight:500;border:1px solid var(--line);border-radius:4px;background:var(--card)}
 li{font-size:.95rem;margin:4px 0}
 ul{padding-left:18px}
 .row{display:flex;gap:8px}
@@ -48,6 +53,16 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--ink)}
 
 <div class="row" style="margin-top:12px"><button id="voice" aria-pressed="false">Turn voice on</button></div>
 
+<h2>Prices in PKR</h2>
+<p id="fxs">Loading PKR rates…</p>
+<div class="card"><table><tbody id="pkr"></tbody></table></div>
+
+<h2>Live PKR pairs</h2>
+<div id="pairs" style="height:520px"></div>
+
+<h2>Minute by minute</h2>
+<div class="card"><ul id="log"></ul></div>
+
 <h2>Next CPI and NFP</h2>
 <p>Shown in your phone’s local time</p>
 <div class="card"><b>CPI (inflation)</b><div class="count" id="cpiC"></div><span id="cpiD"></span><details><summary>All 2027 dates</summary><ul id="cpiL"></ul></details></div>
@@ -57,12 +72,18 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--ink)}
 <div class="row"><button id="bg" aria-pressed="true">Gold</button><button id="bb" aria-pressed="false">Bitcoin</button></div>
 <div id="chart"></div>
 
-<h2>World business news</h2>
-<p id="wstatus">Loading news…</p>
-<div class="card news" style="overflow:auto"><ul id="world"></ul></div>
+<h2>Popular exchanges and brokers</h2>
+<div class="brokers">
+<a href="https://www.binance.com" target="_blank" rel="noopener">Binance</a>
+<a href="https://www.okx.com" target="_blank" rel="noopener">OKX</a>
+<a href="https://www.xm.com" target="_blank" rel="noopener">XM</a>
+<a href="https://www.bybit.com" target="_blank" rel="noopener">Bybit</a>
+<a href="https://www.exness.com" target="_blank" rel="noopener">Exness</a>
+<a href="https://www.kucoin.com" target="_blank" rel="noopener">KuCoin</a>
+</div>
+<p>Links only. This app is not affiliated with or approved by any of these companies. Check that a broker is allowed where you live before depositing.</p>
 
-<h2>Market headlines</h2>
-<div class="news" id="news"></div>
+
 </main>
 
 <script>
@@ -91,15 +112,60 @@ function say(t){
   speechSynthesis.cancel();
   speechSynthesis.speak(new SpeechSynthesisUtterance(t));
 }
-async function update(){
-  const res = await Promise.allSettled([getPrice('XAU'), getPrice('BTC')]);
-  const parts = [];
-  ['gold','btc'].forEach((id,i) => {
-    if(res[i].status === 'fulfilled'){ show(id, res[i].value); parts.push(id + ' ' + money(res[i].value)); }
+let rates = null, fxTime = 0;
+const prev = {};
+const rs = n => 'Rs ' + n.toLocaleString('en-US',{maximumFractionDigits: n < 1000 ? 2 : 0});
+const move = (d, f) => Math.abs(d) < 0.005 ? 'no change' : (d > 0 ? 'up ▲ ' : 'down ▼ ') + f(Math.abs(d));
+
+async function fx(){
+  if(rates && Date.now() - fxTime < 3600000) return;
+  try{
+    const j = await (await fetch('https://open.er-api.com/v6/latest/USD')).json();
+    if(!j.rates.PKR) throw new Error('no PKR');
+    rates = j.rates; fxTime = Date.now();
+    $('fxs').innerHTML = 'Currency rates change once a day. <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a>';
+  }catch(e){ $('fxs').textContent = 'Could not load PKR rates. Trying again in 1 minute.'; }
+}
+function table(){
+  if(!rates) return;
+  const P = rates.PKR, rows = [];
+  if(last.gold) rows.push(['Gold per tola', last.gold * 0.375 * P], ['Gold per ounce', last.gold * P]);
+  if(last.btc) rows.push(['1 Bitcoin', last.btc * P]);
+  [['US dollar','USD'],['UK pound','GBP'],['Euro','EUR'],['Saudi riyal','SAR'],['UAE dirham','AED'],['Kuwaiti dinar','KWD'],['Qatari riyal','QAR'],['Omani rial','OMR'],['Canadian dollar','CAD'],['Australian dollar','AUD'],['Chinese yuan','CNY'],['Turkish lira','TRY']]
+    .forEach(([name,c]) => rows.push([name, P / rates[c]]));
+  $('pkr').textContent = '';
+  rows.forEach(([name,v]) => {
+    const tr = $('pkr').insertRow();
+    tr.insertCell().textContent = name;
+    const td = tr.insertCell();
+    td.textContent = rs(v);
+    if(prev[name]){
+      const d = v - prev[name], x = document.createElement('div');
+      x.textContent = move(d, rs); x.className = d > 0.005 ? 'up' : d < -0.005 ? 'down' : '';
+      td.appendChild(x);
+    }
+    prev[name] = v;
   });
+}
+async function update(){
+  const old = {gold:last.gold, btc:last.btc, usd:prev['US dollar']};
+  const [g, c] = await Promise.allSettled([getPrice('XAU'), getPrice('BTC'), fx()]);
+  const parts = [];
+  [['gold','Gold',g],['btc','Bitcoin',c]].forEach(([id,name,res]) => {
+    if(res.status !== 'fulfilled') return;
+    show(id, res.value);
+    parts.push(name + ' ' + (old[id] ? move(res.value - old[id], money) : money(res.value)));
+  });
+  table();
+  if(rates) parts.push('Dollar ' + (old.usd ? move(rates.PKR - old.usd, rs) : rs(rates.PKR)));
   const t = new Date().toLocaleTimeString();
-  $('status').textContent = parts.length === 2 ? 'Last updated ' + t : 'Could not get prices (' + t + '). Check your internet.';
-  if(speak && parts.length) say(parts.join('. '));
+  $('status').textContent = g.status === 'fulfilled' && c.status === 'fulfilled' ? 'Last updated ' + t : 'Could not get prices (' + t + '). Check your internet.';
+  if(!parts.length) return;
+  const li = document.createElement('li');
+  li.textContent = t + ': ' + parts.join(', ');
+  $('log').prepend(li);
+  while($('log').children.length > 15) $('log').lastChild.remove();
+  if(speak) say(parts.join('. '));
 }
 $('voice').onclick = () => {
   speak = !speak;
@@ -147,30 +213,12 @@ function chart(gold){
   widget('chart','advanced-chart',{symbol: gold ? 'OANDA:XAUUSD' : 'BINANCE:BTCUSDT', interval:'15', theme:'dark', style:'1', allow_symbol_change:true});
 }
 $('bg').onclick = () => chart(true);
+widget('pairs','market-quotes',{colorTheme:'dark',symbolsGroups:[{name:'PKR pairs',symbols:['USD','GBP','EUR','SAR','AED','KWD','CAD','AUD','CNY'].map(c => ({name:'FX_IDC:' + c + 'PKR'}))}]});
 $('bb').onclick = () => chart(false);
 
-async function world(){
-  try{
-    const q = encodeURIComponent('(economy OR "stock market" OR "central bank" OR inflation OR "oil prices" OR trade) sourcelang:english');
-    const r = await fetch('https://api.gdeltproject.org/api/v2/doc/doc?query=' + q + '&mode=artlist&format=json&maxrecords=40&sort=datedesc&timespan=1d');
-    const list = (await r.json()).articles;
-    if(!list || !list.length) throw new Error('empty');
-    $('world').textContent = '';
-    list.forEach(n => {
-      if(!/^https?:/.test(n.url)) return;
-      const li = document.createElement('li'), a = document.createElement('a');
-      a.href = n.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = n.title;
-      li.append(a, ' (' + n.domain + ')'); $('world').appendChild(li);
-    });
-    $('wstatus').textContent = 'Updated ' + new Date().toLocaleTimeString() + ', refreshes every 5 minutes';
-  }catch(e){
-    $('wstatus').textContent = 'Could not load world news. Trying again in 5 minutes.';
-  }
-}
-world(); setInterval(world, 300000);
+
 
 chart(true);
-widget('news','timeline',{feedMode:'all_symbols',displayMode:'regular',colorTheme:'dark'});
 tick(); setInterval(tick, 1000);
 update(); setInterval(update, 60000);
 </script>
